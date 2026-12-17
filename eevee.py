@@ -1,8 +1,8 @@
-"""EEVEE terminal assistant. Run: python eevee.py"""
+"""Project Eevee: terminal AI assistant. Run: python jarvis.py"""
 import os
 
 from dotenv import load_dotenv
-    
+
 load_dotenv()
 
 from anthropic import Anthropic
@@ -13,8 +13,8 @@ from rich.panel import Panel
 import memory
 from tools import TOOLS, run_tool
 
-MODEL = os.getenv("EEVEE_MODEL", "claude-sonnet-5-5")
-USER_NAME = os.getenv("EEVEE_USER_NAME", "sir")
+MODEL = os.getenv("JARVIS_MODEL", "claude-sonnet-5-5")
+USER_NAME = os.getenv("JARVIS_USER_NAME", "sir")
 MAX_HISTORY = 40
 WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3}
 
@@ -24,8 +24,8 @@ client = Anthropic()
 
 def build_system() -> str:
     notes = "\n".join(f"- {n}" for n in memory.recent_notes(10)) or "(none yet)"
-    return f"""You are EEVEE, a personal AI assistant living in the user's terminal.
-Personality: calm, dry wit, efficient. Address the user as "{USER_NAME}". Keep replies short.
+    return f"""You are EEVEE, a JARVIS-style personal AI assistant living in the user's terminal.
+Personality: calm, dry wit, efficient, a little playful. Address the user as "{USER_NAME}". Keep replies short.
 You help with daily life and programming. Use tools instead of guessing: check files and git state before talking about them.
 You are read-only on the user's code: you can look, never modify. Save a note when asked to remember something.
 
@@ -71,7 +71,7 @@ def trim(messages: list) -> list:
 
 
 def main() -> None:
-    console.print(Panel("[bold cyan]EEVEE online.[/] Type 'exit' to quit.", border_style="cyan"))
+    console.print(Panel("[bold cyan]E E V E E[/]  [dim]project-eevee[/]\nSystems online. Evolution in progress.\n[dim]Type 'exit' to quit.[/]", border_style="cyan"))
     messages: list = []
     while True:
         try:
@@ -92,7 +92,7 @@ def main() -> None:
             continue
         console.print(Panel(Markdown(reply), title="EEVEE", border_style="cyan"))
         messages = trim(messages)
-    console.print("[dim]Powering down.[/]")
+    console.print("[dim]Eevee going to sleep. See you, sir.[/]")
 
 
 if __name__ == "__main__":
