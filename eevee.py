@@ -1,25 +1,73 @@
-"""Project Eevee: terminal AI assistant. Run: python jarvis.py"""
+"""Project Eevee (Gemini edition). Run: python eevee.py"""
 import os
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from anthropic import Anthropic
+from google import genai
+from google.genai import types
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 
 import memory
-from tools import TOOLS, run_tool
+import tools
 
-MODEL = os.getenv("JARVIS_MODEL", "claude-sonnet-5-5")
+MODEL = os.getenv("JARVIS_MODEL", "gemini-2.5-flash")
 USER_NAME = os.getenv("JARVIS_USER_NAME", "sir")
-MAX_HISTORY = 40
-WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3}
 
 console = Console()
-client = Anthropic()
+
+
+def _run(name: str, fn, *args) -> str:
+    console.print(f"[dim]⚙ {name} {escape(str(args))}[/]")
+    try:
+        return str(fn(*args))
+    except Exception as e:
+        return f"Tool error: {e}"
+
+
+# Tool wrappers: Gemini reads the type hints + docstrings to know how to call them.
+def open_app(name: str) -> str:
+    """Open an application on the laptop by name, e.g. 'code', 'Spotify', 'Calculator'."""
+    return _run("open_app", tools.open_app, name)
+
+
+def open_url(url: str) -> str:
+    """Open an http(s) URL in the default browser."""
+    return _run("open_url", tools.open_url, url)
+
+
+def set_timer(seconds: int, label: str = "Timer") -> str:
+    """Set a timer that alerts in the terminal when it finishes."""
+    return _run("set_timer", tools.set_timer, int(seconds), label)
+
+
+def save_note(content: str) -> str:
+    """Save something to long-term memory (preferences, tasks, facts the user wants remembered)."""
+    return _run("save_note", lambda c: (memory.save_note(c), "Saved.")[1], content)
+
+
+def search_notes(query: str) -> str:
+    """Search the user's saved notes by keyword."""
+    return _run("search_notes", lambda q: "\n".join(memory.search_notes(q)) or "No matching notes.", query)
+
+
+def list_dir(path: str) -> str:
+    """List files in a folder inside the project. Use '.' for the project root."""
+    return _run("list_dir", tools.list_dir, path)
+
+
+def read_file(path: str) -> str:
+    """Read a text file inside the project (relative path)."""
+    return _run("read_file", tools.read_file, path)
+
+
+def git(action: str) -> str:
+    """Read-only git info for the project. action must be 'status', 'diff' or 'log'."""
+    return _run("git", tools.git, action)
 
 
 def build_system() -> str:
@@ -33,46 +81,25 @@ Saved notes:
 {notes}"""
 
 
-SYSTEM = build_system()  # loaded once at startup to keep things light
-
-
-def chat_turn(messages: list) -> str:
-    while True:
-        with console.status("[cyan]thinking...[/]"):
-            resp = client.messages.create(
-                model=MODEL,
-                max_tokens=1024,
-                system=SYSTEM,
-                tools=TOOLS + [WEB_SEARCH],
-                messages=messages,
-            )
-        messages.append({"role": "assistant", "content": resp.content})
-
-        if resp.stop_reason == "pause_turn":
-            continue
-        if resp.stop_reason != "tool_use":
-            return "".join(b.text for b in resp.content if b.type == "text")
-
-        results = []
-        for b in resp.content:
-            if b.type == "tool_use":
-                console.print(f"[dim]⚙ {b.name} {b.input}[/]")
-                results.append({"type": "tool_result", "tool_use_id": b.id, "content": run_tool(b.name, b.input)})
-        messages.append({"role": "user", "content": results})
-
-
-def trim(messages: list) -> list:
-    if len(messages) <= MAX_HISTORY:
-        return messages
-    messages = messages[-MAX_HISTORY:]
-    while messages and not (messages[0]["role"] == "user" and isinstance(messages[0]["content"], str)):
-        messages.pop(0)
-    return messages
-
-
 def main() -> None:
-    console.print(Panel("[bold cyan]E E V E E[/]  [dim]project-eevee[/]\nSystems online. Evolution in progress.\n[dim]Type 'exit' to quit.[/]", border_style="cyan"))
-    messages: list = []
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        console.print("[red]Missing GEMINI_API_KEY in your .env file.[/]")
+        return
+
+    client = genai.Client(api_key=key)
+    chat = client.chats.create(
+        model=MODEL,
+        config=types.GenerateContentConfig(
+            system_instruction=build_system(),
+            tools=[open_app, open_url, set_timer, save_note, search_notes, list_dir, read_file, git],
+        ),
+    )
+
+    console.print(Panel(
+        "[bold cyan]E E V E E[/]  [dim]project-eevee[/]\nSystems online. Evolution in progress.\n[dim]Type 'exit' to quit.[/]",
+        border_style="cyan",
+    ))
     while True:
         try:
             user = console.input("[bold green]you ›[/] ").strip()
@@ -82,16 +109,13 @@ def main() -> None:
             continue
         if user.lower() in {"exit", "quit"}:
             break
-        start = len(messages)
-        messages.append({"role": "user", "content": user})
         try:
-            reply = chat_turn(messages)
+            with console.status("[cyan]thinking...[/]"):
+                resp = chat.send_message(user)  # Gemini runs the tools automatically
         except Exception as e:
             console.print(f"[red]Error:[/] {e}")
-            del messages[start:]
             continue
-        console.print(Panel(Markdown(reply), title="EEVEE", border_style="cyan"))
-        messages = trim(messages)
+        console.print(Panel(Markdown(resp.text or "(no reply)"), title="EEVEE", border_style="cyan"))
     console.print("[dim]Eevee going to sleep. See you, sir.[/]")
 
 
